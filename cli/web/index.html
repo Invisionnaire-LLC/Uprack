@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uprack</title>
+<link rel="icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="Uprack">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f3f4f3">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161817">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#f3f4f3, #161817);
+    --card: light-dark(#fff, #1f2221);
+    --line: light-dark(#e2e5e3, #2d3230);
+    --text: light-dark(#1a1f1c, #eceeed);
+    --dim: light-dark(#5d6661, #9aa39e);
+    --up: light-dark(#18794e, #3dd68c);
+    --up-bg: light-dark(#e3f3ea, #16342a);
+    --bad: light-dark(#b3261e, #ff8f85);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, sans-serif; padding: clamp(20px, 6vw, 64px) 16px; }
+  main { max-width: 620px; margin: 0 auto; }
+  header { display: flex; align-items: center; justify-content: space-between; margin: 0 4px 16px; }
+  h1 { display: flex; align-items: center; gap: 12px; font-size: 24px; letter-spacing: -.02em; }
+  h1 img { width: 40px; height: 40px; }
+  h2 { font-size: 14px; font-weight: 600; color: var(--dim); margin: 28px 4px 10px; }
+  #count, .address { color: var(--dim); font-size: 14px; }
+  ul { list-style: none; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  li + li { border-top: 1px solid var(--line); }
+  li { position: relative; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 14px 16px; min-height: 68px; }
+  .row:has(.open:hover) { background: color-mix(in srgb, var(--up-bg) 45%, transparent); }
+  .icon { flex: none; width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; background: var(--up-bg); color: var(--up); font-weight: 650; overflow: hidden; }
+  .icon img { width: 100%; height: 100%; object-fit: contain; }
+  .name { flex: 1; min-width: 0; margin-left: 4px; }
+  .name * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .name strong { font-weight: 600; }
+  .pill { flex: none; padding: 7px 16px; border: 1px solid transparent; border-radius: 99px; font: 600 15px/1.4 system-ui, sans-serif; text-decoration: none; }
+  .open { background: var(--up-bg); color: var(--up); }
+  .open::after { content: ''; position: absolute; inset: 0; } /* the whole row opens the site */
+  button.pill { position: relative; z-index: 1; background: none; border-color: var(--line); color: var(--text); cursor: pointer; }
+  button.pill:hover { background: var(--line); }
+  button.pill:disabled { color: var(--dim); background: none; cursor: default; }
+  .pill:focus-visible { outline: 2px solid var(--up); outline-offset: 2px; }
+  .hint { flex: none; color: var(--dim); font-size: 14px; }
+  .problem { position: relative; z-index: 1; padding: 0 16px 14px; color: var(--bad); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .off .name { color: var(--dim); }
+  .off .icon { background: var(--line); color: var(--dim); }
+  .more { display: block; margin: 24px 4px 0; color: var(--up); font-size: 15px; }
+  .more + .more { margin-top: 12px; }
+  #message { padding: 28px 16px; text-align: center; color: var(--dim); }
+  [hidden], .more[hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1><img src="/icon.svg" alt="">Uprack</h1><span id="count" role="status"></span></header>
+  <p id="message">Looking for running sites…</p>
+  <ul id="up" hidden></ul>
+  <section id="off" hidden><h2>Not running</h2><ul id="down"></ul></section>
+  <a id="pair" class="more" href="/pair" hidden>Start and stop from this device</a>
+  <a id="setup" class="more" href="/setup" hidden></a>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const make = (tag, className, text) => Object.assign(document.createElement(tag), { className, textContent: text ?? '' });
+
+  function icon(site, base) {
+    const box = make('span', 'icon', site.title[0].toUpperCase());
+    box.ariaHidden = 'true';
+    if (!site.up) return box;
+    const tries = ['/favicon.ico', '/favicon.svg', '/favicon.png'];
+    const img = new Image();
+    img.alt = '';
+    img.onload = () => box.replaceChildren(img);
+    img.onerror = () => { if (tries.length) img.src = base + tries.shift(); };
+    img.onerror();
+    return box;
+  }
+
+  let state = { sites: [] };
+  const working = new Map(); // name → 'start' or 'stop', while it runs
+  const problems = new Map(); // name → why the last one failed
+
+  async function act(action, site) {
+    working.set(site.name, action);
+    problems.delete(site.name);
+    render();
+    try {
+      const res = await fetch(`/${action}/${site.name}`, { method: 'POST' });
+      if (!res.ok) problems.set(site.name, await res.text());
+    } catch {
+      problems.set(site.name, 'Uprack is not answering.');
+    }
+    await refresh();
+    working.delete(site.name);
+    render();
+  }
+
+  function control(site) {
+    const doing = working.get(site.name);
+    const action = doing ?? (site.up ? 'stop' : 'start');
+    if (!doing && !(site.up ? site.canStop : site.canStart)) return site.up ? '' : make('span', 'hint', 'Set its start command in the menu');
+    const button = make('button', 'pill', { start: doing ? 'Starting…' : 'Start', stop: doing ? 'Stopping…' : 'Stop' }[action]);
+    button.id = `act-${site.name}`;
+    button.disabled = !!doing;
+    button.setAttribute('aria-label', `${button.textContent} ${site.title}`);
+    button.onclick = () => act(action, site);
+    return button;
+  }
+
+  function row(site) {
+    const host = `${site.name}.${state.ending}`;
+    const el = make('div', site.up ? 'row' : 'row off');
+    const name = make('span', 'name');
+    name.append(make('strong', '', site.title), make('span', 'address', host));
+    el.append(icon(site, `${location.protocol}//${host}`), name);
+    if (state.control) el.append(control(site));
+    if (site.up && working.get(site.name) !== 'stop') {
+      const open = make('a', 'pill open', 'Open');
+      open.href = `${location.protocol}//${host}/`;
+      open.setAttribute('aria-label', `Open ${site.title}`);
+      el.append(open);
+    }
+    const li = make('li');
+    li.append(el);
+    if (problems.has(site.name)) {
+      const problem = make('p', 'problem', problems.get(site.name));
+      problem.setAttribute('role', 'alert');
+      li.append(problem);
+    }
+    return li;
+  }
+
+  function render() {
+    const focused = document.activeElement?.id;
+    const up = state.sites.filter((s) => s.up);
+    const down = state.sites.filter((s) => !s.up);
+    $('up').replaceChildren(...up.map(row));
+    $('down').replaceChildren(...down.map(row));
+    $('up').hidden = !up.length;
+    $('off').hidden = !down.length;
+    $('pair').hidden = state.control !== false;
+    $('count').textContent = up.length ? `${up.length} running` : '';
+    $('message').hidden = !!up.length;
+    $('message').textContent = state.lost ? 'Uprack is not answering. Is the Mac awake, and this device on its network or VPN?' : 'Nothing is running.';
+    if (focused) $(focused)?.focus();
+  }
+
+  let shown = '';
+  async function refresh() {
+    if (document.hidden) return;
+    try {
+      const res = await fetch('/sites.json', { signal: AbortSignal.timeout(15000) });
+      if (!res.ok) throw new Error(res.status);
+      const text = await res.text();
+      if (text === shown) return;
+      shown = text;
+      state = JSON.parse(text);
+    } catch {
+      shown = '';
+      state = { sites: [], lost: true };
+    }
+    render();
+  }
+  // Once this device trusts the certificate, move to the secure address; until then offer the setup.
+  const secure = location.protocol === 'https:';
+  async function offerSetup() {
+    if (!state.https) return;
+    if (!secure && await fetch(`https://${location.hostname}/manifest.webmanifest`, { mode: 'no-cors', signal: AbortSignal.timeout(5000) }).then(() => true, () => false)) {
+      return location.replace(`https://${location.hostname}/`);
+    }
+    const installed = matchMedia('(display-mode: standalone)').matches;
+    if (secure && installed) return;
+    $('setup').textContent = secure ? 'Install this page as an app' : installed ? 'Set up the secure connection' : 'Remove “Not Secure” and install this page as an app';
+    $('setup').hidden = false;
+  }
+  if (secure) navigator.serviceWorker?.register('/sw.js');
+  refresh().then(offerSetup);
+  setInterval(refresh, 5000);
+  document.addEventListener('visibilitychange', refresh);
+</script>
+</body>
+</html>

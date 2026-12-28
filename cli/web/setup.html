@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set up this device · Uprack</title>
+<link rel="icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#f3f4f3, #161817); --card: light-dark(#fff, #1f2221); --line: light-dark(#e2e5e3, #2d3230);
+    --text: light-dark(#1a1f1c, #eceeed); --dim: light-dark(#5d6661, #9aa39e); --up: light-dark(#18794e, #3dd68c); --bad: light-dark(#b3261e, #ff8f85);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; padding: clamp(20px, 6vw, 64px) 16px; }
+  main { max-width: 620px; margin: 0 auto; display: grid; gap: 16px; }
+  a { color: var(--up); }
+  h1 { display: flex; align-items: center; gap: 12px; font-size: 24px; letter-spacing: -.02em; }
+  h1 img { width: 40px; height: 40px; }
+  h2 { font-size: 18px; margin-bottom: 8px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+  ol { padding-left: 22px; } li + li { margin-top: 8px; }
+  p { color: var(--dim); } section p + *, ol + * { margin-top: 12px; }
+  .button { display: inline-block; padding: 10px 18px; border: 0; border-radius: 99px; background: light-dark(#18794e, #3dd68c); color: light-dark(#fff, #0d1f17); font: 600 16px/1.4 system-ui, sans-serif; text-decoration: none; cursor: pointer; }
+  .button:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid var(--up); outline-offset: 2px; }
+  select { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: inherit; }
+  #result { color: var(--bad); margin-top: 10px; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <a href="/">‹ Sites</a>
+  <h1><img src="/icon.svg" alt="">Set up this device</h1>
+  <label>This device is <select id="device">
+    <option value="ios">an iPhone or iPad</option><option value="android">an Android phone</option><option value="mac">a Mac</option><option value="windows">a Windows PC</option>
+  </select></label>
+
+  <section id="trust">
+    <h2>1. Trust the certificate</h2>
+    <p>This removes “Not Secure” from every site here. It makes this device trust the Mac that runs Uprack, so do it only on your own devices.</p>
+    <p id="in-app" hidden><b>You’re in the installed app, which can’t download the certificate.</b> Open <b id="here"></b> in Safari and do these steps there. Then delete this app and add it again from Safari.</p>
+    <ol data-for="ios">
+      <li>In Safari, tap <a href="/uprack.crt">Download the certificate</a>, then Allow.</li>
+      <li>Open Settings → General → VPN &amp; Device Management, tap the Caddy profile, then Install.</li>
+      <li>Open Settings → General → About → Certificate Trust Settings and turn on the Caddy one.</li>
+    </ol>
+    <ol data-for="android">
+      <li><a href="/uprack.crt">Download the certificate</a>.</li>
+      <li>Open Settings and search for “CA certificate”.</li>
+      <li>Choose Install anyway, then pick <b>uprack.crt</b>.</li>
+    </ol>
+    <ol data-for="mac">
+      <li><a href="/uprack.crt">Download the certificate</a> and open it. Keychain Access adds it.</li>
+      <li>In Keychain Access, double-click the Caddy certificate.</li>
+      <li>Under Trust, set “When using this certificate” to Always Trust, then restart the browser.</li>
+    </ol>
+    <ol data-for="windows">
+      <li><a href="/uprack.crt">Download the certificate</a>, open it and choose Install Certificate.</li>
+      <li>Pick “Place all certificates in the following store” → Trusted Root Certification Authorities.</li>
+      <li>Finish, then restart the browser.</li>
+    </ol>
+    <button class="button" id="check">Check it</button>
+    <p id="result" role="status"></p>
+  </section>
+  <section id="trusted" hidden><h2>1. Certificate trusted</h2><p>This device is done with this step.</p></section>
+
+  <section>
+    <h2>2. Install the app</h2>
+    <p id="first">Finish step 1 first, so the app opens the secure address.</p>
+    <ol data-for="ios"><li>In Safari, tap Share.</li><li>Tap Add to Home Screen, then Add.</li></ol>
+    <ol data-for="android"><li>In Chrome, tap ⋮.</li><li>Tap Add to Home screen, then Install.</li></ol>
+    <ol data-for="mac"><li>In Chrome, click the install icon at the right of the address bar.</li><li>In Safari, choose File → Add to Dock.</li></ol>
+    <ol data-for="windows"><li>In Chrome or Edge, click the install icon at the right of the address bar.</li></ol>
+  </section>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const ua = navigator.userAgent;
+  const touchMac = /Mac/.test(ua) && navigator.maxTouchPoints > 1; // how an iPad describes itself
+  $('device').value = /iPhone|iPad/.test(ua) || touchMac ? 'ios' : /Android/.test(ua) ? 'android' : /Windows/.test(ua) ? 'windows' : 'mac';
+  const show = () => { for (const el of document.querySelectorAll('[data-for]')) el.hidden = el.dataset.for !== $('device').value; };
+  $('device').onchange = show;
+  show();
+  const secure = location.protocol === 'https:';
+  $('trust').hidden = $('first').hidden = secure;
+  $('trusted').hidden = !secure;
+  $('here').textContent = `${location.host}/setup`;
+  $('in-app').hidden = !navigator.standalone; // only iPhones and iPads have this
+  const trusts = () => fetch(`https://${location.hostname}/manifest.webmanifest`, { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(5000) }).then(() => true, () => false);
+  const check = async () => { if (await trusts()) location.replace(`https://${location.hostname}/setup`); else return false; };
+  if (!secure) check();
+  $('check').onclick = async () => {
+    $('result').textContent = 'Checking…';
+    if (await check() === false) $('result').textContent = 'Not trusted yet. Go through the steps again; the last one is easy to miss.';
+  };
+</script>
+</body>
+</html>

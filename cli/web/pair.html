@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pair this device · Uprack</title>
+<link rel="icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#f3f4f3, #161817); --card: light-dark(#fff, #1f2221); --line: light-dark(#e2e5e3, #2d3230);
+    --text: light-dark(#1a1f1c, #eceeed); --dim: light-dark(#5d6661, #9aa39e); --up: light-dark(#18794e, #3dd68c); --bad: light-dark(#b3261e, #ff8f85);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; padding: clamp(20px, 6vw, 64px) 16px; }
+  main { max-width: 620px; margin: 0 auto; display: grid; gap: 16px; }
+  a { color: var(--up); }
+  h1 { display: flex; align-items: center; gap: 12px; font-size: 24px; letter-spacing: -.02em; }
+  h1 img { width: 40px; height: 40px; }
+  form { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; display: grid; gap: 14px; }
+  p { color: var(--dim); }
+  label { font-weight: 600; }
+  input { width: 100%; font: 600 24px/1.4 ui-monospace, monospace; letter-spacing: .12em; text-transform: uppercase; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: inherit; }
+  button { justify-self: start; padding: 10px 18px; border: 0; border-radius: 99px; background: light-dark(#18794e, #3dd68c); color: light-dark(#fff, #0d1f17); font: 600 16px/1.4 system-ui, sans-serif; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
+  :is(button, input, a):focus-visible { outline: 2px solid var(--up); outline-offset: 2px; }
+  #result { color: var(--bad); }
+  #result:empty { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <a href="/">‹ Sites</a>
+  <h1><img src="/icon.svg" alt="">Pair this device</h1>
+  <form id="form">
+    <p>A paired device can start and stop your sites. On the Mac, click Uprack in the menu bar, then Phones.</p>
+    <label for="code">Code from the Mac</label>
+    <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder="XXXX-XXXX" required>
+    <button id="pair">Pair</button>
+    <p id="result" role="alert"></p>
+  </form>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  async function pair() {
+    $('pair').disabled = true;
+    $('pair').textContent = 'Pairing…';
+    $('result').textContent = '';
+    try {
+      const res = await fetch('/pair', { method: 'POST', body: $('code').value, signal: AbortSignal.timeout(15000) });
+      if (res.ok) return location.replace('/');
+      $('result').textContent = `${await res.text()} Get a new one on the Mac and try again.`;
+    } catch {
+      $('result').textContent = 'Uprack is not answering. Is the Mac awake, and this device on its network or VPN?';
+    }
+    $('pair').disabled = false;
+    $('pair').textContent = 'Pair';
+  }
+  $('form').onsubmit = (e) => { e.preventDefault(); pair(); };
+
+  // The QR code puts the code after the #, which browsers keep out of the request itself.
+  async function fromQr() {
+    const code = location.hash.slice(1);
+    if (!code) return;
+    // Pair over the secure address when this device trusts it, so the key is never sent in the clear.
+    if (location.protocol === 'http:' && await fetch(`https://${location.hostname}/manifest.webmanifest`, { mode: 'no-cors', signal: AbortSignal.timeout(3000) }).then(() => true, () => false)) {
+      return location.replace(`https://${location.hostname}/pair#${code}`);
+    }
+    history.replaceState(null, '', '/pair');
+    $('code').value = `${code.slice(0, 4)}-${code.slice(4)}`;
+    pair();
+  }
+  fromQr();
+</script>
+</body>
+</html>
