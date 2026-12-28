@@ -7,6 +7,7 @@ APP=build/Uprack.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/Uprack "$APP/Contents/MacOS/Uprack"
+strip -S "$APP/Contents/MacOS/Uprack"   # debug info names the folders of the Mac it was built on
 cp Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns Resources/MenuIcon.pdf "$APP/Contents/Resources/"
 codesign --force --sign - "$APP"
